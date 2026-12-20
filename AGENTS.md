@@ -5,7 +5,7 @@
 - **Project:** 12, a multi-tenant Helpdesk & Ticketing SaaS. Many companies sign up to one app; each company is a workspace.
 - **Team:** Team Delta
 - **My Role (Hawarih):** Shared auth & workspaces (`BASE-01`, `BASE-02`, `BASE-04`, `BASE-13`), agents & customer portal signup + RBAC (`BASE-05`), ticket status state machine (`DESK-02`), manual ticket assignment (`DESK-03`), agent ticket lists (`DESK-06`), demo seed (`BASE-11`), and auto-close rule (`DESK-08`).
-- **Stack:** [FILL IN: Language, Framework, Database, Test Tool]
+- **Stack:** Python 3.11+ (FastAPI), React (Vite + Tailwind CSS), PostgreSQL, pytest
 
 ## Strict Engineering Rules
 1. **Multi-Tenancy (`BASE-04`):** Every table holding company data (`users`, `tickets`, `messages`) has `workspace_id`. Every query MUST filter by `workspace_id` taken strictly from the logged-in session—never from the request body, query string, or URL params.
