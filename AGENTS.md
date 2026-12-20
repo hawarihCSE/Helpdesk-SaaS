@@ -1,4 +1,4 @@
-# Team Delta — Helpdesk SaaS (Project 12)
+# Team Delta — Helpdesk SaaS
 
 ## Context
 - **Program:** OnTek Horizon Intern Program (10-day version). I learn by building.
