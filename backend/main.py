@@ -1,5 +1,13 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, EmailStr
+from sqlalchemy.orm import Session
+
+from database import Base, engine, get_db
+from models import Workspace, User
+from auth import hash_password, verify_password, create_access_token, get_current_user
+
+Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Team Delta Helpdesk API")
 
@@ -11,6 +19,76 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+class SignupRequest(BaseModel):
+    company_name: str
+    slug: str
+    name: str
+    email: EmailStr
+    password: str
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
 @app.get("/api/v1/health")
 def health_check():
     return {"data": {"status": "ok", "service": "helpdesk-api"}, "error": None}
+
+@app.post("/api/v1/auth/signup", status_code=201)
+def signup(req: SignupRequest, db: Session = Depends(get_db)):
+    if db.query(Workspace).filter(Workspace.slug == req.slug).first():
+        raise HTTPException(status_code=400, detail="Workspace slug already taken")
+
+    workspace = Workspace(name=req.company_name, slug=req.slug.lower().strip())
+    db.add(workspace)
+    db.flush()
+
+    owner = User(
+        workspace_id=workspace.id,
+        name=req.name,
+        email=req.email.lower().strip(),
+        password_hash=hash_password(req.password),
+        role="owner",
+    )
+    db.add(owner)
+    db.commit()
+    db.refresh(owner)
+
+    token = create_access_token(owner)
+    return {
+        "data": {
+            "token": token,
+            "user": {"id": owner.id, "name": owner.name, "email": owner.email, "role": owner.role},
+            "workspace": {"id": workspace.id, "name": workspace.name, "slug": workspace.slug},
+        },
+        "error": None,
+    }
+
+@app.post("/api/v1/auth/login")
+def login(req: LoginRequest, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == req.email.lower().strip()).first()
+    if not user or not verify_password(req.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    token = create_access_token(user)
+    return {
+        "data": {
+            "token": token,
+            "user": {"id": user.id, "name": user.name, "email": user.email, "role": user.role, "workspace_id": user.workspace_id},
+        },
+        "error": None,
+    }
+
+@app.post("/api/v1/auth/logout")
+def logout(current_user: User = Depends(get_current_user)):
+    return {"data": {"message": "Logged out"}, "error": None}
+
+@app.get("/api/v1/users/{user_id}")
+def get_user(user_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    user = db.query(User).filter(
+        User.id == user_id,
+        User.workspace_id == current_user.workspace_id,
+    ).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"data": {"id": user.id, "name": user.name, "email": user.email, "role": user.role}, "error": None}
