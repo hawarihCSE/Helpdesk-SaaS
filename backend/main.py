@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from database import Base, engine, get_db
 from models import Workspace, User
-from auth import hash_password, verify_password, create_access_token, get_current_user
+from auth import hash_password, verify_password, create_access_token, get_current_user, require_roles
 
 Base.metadata.create_all(bind=engine)
 
@@ -27,6 +27,16 @@ class SignupRequest(BaseModel):
     password: str
 
 class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+class CreateAgentRequest(BaseModel):
+    name: str
+    email: EmailStr
+    password: str
+
+class CustomerSignupRequest(BaseModel):
+    name: str
     email: EmailStr
     password: str
 
@@ -92,3 +102,70 @@ def get_user(user_id: str, current_user: User = Depends(get_current_user), db: S
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return {"data": {"id": user.id, "name": user.name, "email": user.email, "role": user.role}, "error": None}
+
+@app.post("/api/v1/agents", status_code=201)
+def create_agent(
+    req: CreateAgentRequest,
+    current_user: User = Depends(require_roles("owner")),
+    db: Session = Depends(get_db),
+):
+    existing = db.query(User).filter(
+        User.email == req.email.lower().strip(),
+        User.workspace_id == current_user.workspace_id,
+    ).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already exists in this workspace")
+
+    agent = User(
+        workspace_id=current_user.workspace_id,
+        name=req.name,
+        email=req.email.lower().strip(),
+        password_hash=hash_password(req.password),
+        role="agent",
+    )
+    db.add(agent)
+    db.commit()
+    db.refresh(agent)
+
+    return {
+        "data": {"id": agent.id, "name": agent.name, "email": agent.email, "role": agent.role},
+        "error": None,
+    }
+
+@app.post("/api/v1/portal/{slug}/signup", status_code=201)
+def customer_portal_signup(
+    slug: str,
+    req: CustomerSignupRequest,
+    db: Session = Depends(get_db),
+):
+    workspace = db.query(Workspace).filter(Workspace.slug == slug.lower().strip()).first()
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Company portal not found")
+
+    existing = db.query(User).filter(
+        User.email == req.email.lower().strip(),
+        User.workspace_id == workspace.id,
+    ).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    customer = User(
+        workspace_id=workspace.id,
+        name=req.name,
+        email=req.email.lower().strip(),
+        password_hash=hash_password(req.password),
+        role="customer",
+    )
+    db.add(customer)
+    db.commit()
+    db.refresh(customer)
+
+    token = create_access_token(customer)
+    return {
+        "data": {
+            "token": token,
+            "user": {"id": customer.id, "name": customer.name, "email": customer.email, "role": customer.role},
+            "workspace": {"id": workspace.id, "name": workspace.name, "slug": workspace.slug},
+        },
+        "error": None,
+    }
