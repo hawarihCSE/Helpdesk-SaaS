@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, ForeignKey, Text, DateTime
+from sqlalchemy import Column, String, Integer, ForeignKey, Text, DateTime
 from database import Base
 
 
@@ -30,10 +30,12 @@ class Ticket(Base):
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     workspace_id = Column(String, ForeignKey("workspaces.id"), nullable=False, index=True)
+    number = Column(Integer, nullable=False)
     customer_id = Column(String, ForeignKey("users.id"), nullable=False)
-    assigned_agent_id = Column(String, ForeignKey("users.id"), nullable=True)
+    assignee_id = Column(String, ForeignKey("users.id"), nullable=True)
     subject = Column(String, nullable=False)
     description = Column(Text, nullable=False)
+    category = Column(String, nullable=False, default="General")
+    priority = Column(String, nullable=False, default="normal")
     status = Column(String, nullable=False, default="open")
-    priority = Column(String, nullable=False, default="medium")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
