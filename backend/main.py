@@ -4,7 +4,8 @@ from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 
 from database import Base, engine, get_db
-from models import Workspace, User
+from models import Workspace, User, Ticket
+from state_machine import validate_transition, InvalidStatusTransitionError
 from auth import hash_password, verify_password, create_access_token, get_current_user, require_roles
 
 Base.metadata.create_all(bind=engine)
@@ -39,7 +40,93 @@ class CustomerSignupRequest(BaseModel):
     name: str
     email: EmailStr
     password: str
+class CreateTicketRequest(BaseModel):
+    subject: str
+    description: str
+    priority: str = "medium"
 
+class UpdateTicketStatusRequest(BaseModel):
+    status: str
+
+@app.post("/api/v1/tickets", status_code=201)
+def create_ticket(
+    req: CreateTicketRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ticket = Ticket(
+        workspace_id=current_user.workspace_id,
+        customer_id=current_user.id,
+        subject=req.subject.strip(),
+        description=req.description.strip(),
+        priority=req.priority.lower().strip(),
+        status="open",
+    )
+    db.add(ticket)
+    db.commit()
+    db.refresh(ticket)
+    return {
+        "data": {
+            "id": ticket.id,
+            "subject": ticket.subject,
+            "description": ticket.description,
+            "status": ticket.status,
+            "priority": ticket.priority,
+            "customer_id": ticket.customer_id,
+        },
+        "error": None,
+    }
+
+@app.get("/api/v1/tickets")
+def list_tickets(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Ticket).filter(Ticket.workspace_id == current_user.workspace_id)
+    if current_user.role == "customer":
+        query = query.filter(Ticket.customer_id == current_user.id)
+
+    tickets = query.all()
+    return {
+        "data": [
+            {
+                "id": t.id,
+                "subject": t.subject,
+                "status": t.status,
+                "priority": t.priority,
+                "customer_id": t.customer_id,
+            }
+            for t in tickets
+        ],
+        "error": None,
+    }
+
+@app.patch("/api/v1/tickets/{ticket_id}/status")
+def update_ticket_status(
+    ticket_id: str,
+    req: UpdateTicketStatusRequest,
+    current_user: User = Depends(require_roles("owner", "agent")),
+    db: Session = Depends(get_db),
+):
+    ticket = db.query(Ticket).filter(
+        Ticket.id == ticket_id,
+        Ticket.workspace_id == current_user.workspace_id,
+    ).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    try:
+        new_status = validate_transition(ticket.status, req.status)
+    except InvalidStatusTransitionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    ticket.status = new_status.value
+    db.commit()
+    db.refresh(ticket)
+    return {
+        "data": {"id": ticket.id, "status": ticket.status},
+        "error": None,
+    }
 @app.get("/api/v1/health")
 def health_check():
     return {"data": {"status": "ok", "service": "helpdesk-api"}, "error": None}
