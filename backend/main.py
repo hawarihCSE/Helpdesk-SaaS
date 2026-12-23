@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException
+from typing import Optional
+from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
@@ -6,6 +7,7 @@ from sqlalchemy.orm import Session
 from database import Base, engine, get_db
 from models import Workspace, User, Ticket, Message
 from auth import hash_password, verify_password, create_access_token, get_current_user, require_roles
+from overdue import has_agent_public_reply, is_ticket_overdue
 
 Base.metadata.create_all(bind=engine)
 
@@ -56,6 +58,22 @@ def serialize_message(message: Message) -> dict:
         "body": message.body,
         "is_internal": message.is_internal,
         "created_at": message.created_at.isoformat() if message.created_at else None,
+    }
+
+def serialize_ticket_for_agent(db: Session, ticket: Ticket) -> dict:
+    replied = has_agent_public_reply(db, ticket.workspace_id, ticket.id)
+    return {
+        "id": ticket.id,
+        "workspace_id": ticket.workspace_id,
+        "number": ticket.number,
+        "customer_id": ticket.customer_id,
+        "assignee_id": ticket.assignee_id,
+        "subject": ticket.subject,
+        "category": ticket.category,
+        "priority": ticket.priority,
+        "status": ticket.status,
+        "is_overdue": is_ticket_overdue(ticket, replied),
+        "created_at": ticket.created_at.isoformat() if ticket.created_at else None,
     }
 
 @app.get("/api/v1/health")
@@ -187,6 +205,34 @@ def customer_portal_signup(
         },
         "error": None,
     }
+
+# --- DESK-05 (Rafid Samnan): Agent ticket endpoints with calculated Overdue flag ---
+
+@app.get("/api/v1/tickets")
+def list_tickets_for_agent(
+    status: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "agent")),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Ticket).filter(Ticket.workspace_id == current_user.workspace_id)
+    if status:
+        query = query.filter(Ticket.status == status.lower().strip())
+    tickets = query.order_by(Ticket.created_at.desc(), Ticket.id.desc()).all()
+    return {"data": [serialize_ticket_for_agent(db, t) for t in tickets], "error": None}
+
+@app.get("/api/v1/tickets/{ticket_id}")
+def get_ticket_for_agent(
+    ticket_id: str,
+    current_user: User = Depends(require_roles("owner", "agent")),
+    db: Session = Depends(get_db),
+):
+    ticket = db.query(Ticket).filter(
+        Ticket.id == ticket_id,
+        Ticket.workspace_id == current_user.workspace_id,
+    ).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    return {"data": serialize_ticket_for_agent(db, ticket), "error": None}
 
 # --- DESK-04 (Rafid Samnan): Agent/Owner replies & internal notes ---
 
