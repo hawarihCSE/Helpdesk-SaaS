@@ -25,7 +25,7 @@ export default function CustomerPortal({
   const [authError, setAuthError] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
-  // Screens matching PDF p. 7 & p. 19: list | new | thread
+  // Screens: list | new | thread
   const [screen, setScreen] = useState("list");
   const [tickets, setTickets] = useState([]);
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -83,25 +83,6 @@ export default function CustomerPortal({
     }
   }
 
-  async function openTicketThread(ticket) {
-    setSelectedTicket(ticket);
-    setRatingStars(0);
-    setRatingComment("");
-    setRatingError("");
-    setScreen("thread");
-    setLoadingMsgs(true);
-    setError("");
-    try {
-      // DESK-04: Customer API strictly filters out internal notes on the server
-      const data = await apiRequest(`/portal/tickets/${ticket.id}/messages`, { token });
-      setMessages(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoadingMsgs(false);
-    }
-  }
-
   useEffect(() => {
     if (!isSignedIntoThisPortal) return;
     let active = true;
@@ -121,6 +102,25 @@ export default function CustomerPortal({
       active = false;
     };
   }, [isSignedIntoThisPortal, token]);
+
+  async function openTicketThread(ticket) {
+    setSelectedTicket(ticket);
+    setRatingStars(0);
+    setRatingComment("");
+    setRatingError("");
+    setScreen("thread");
+    setLoadingMsgs(true);
+    setError("");
+    try {
+      // DESK-04: Customer API strictly filters out internal notes on the server
+      const data = await apiRequest(`/portal/tickets/${ticket.id}/messages`, { token });
+      setMessages(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingMsgs(false);
+    }
+  }
 
   async function handlePortalAuth(e) {
     e.preventDefault();
@@ -224,56 +224,84 @@ export default function CustomerPortal({
     }
   }
 
+  function renderHeader(title, meta, backHandler) {
+    return (
+      <header className="fm-portal-top">
+        <div className="fm-portal-top-left">
+          {backHandler && (
+            <button type="button" className="fm-portal-back" onClick={backHandler}>
+              ←
+            </button>
+          )}
+          <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true">
+            <circle cx="16" cy="16" r="16" fill="#fff" />
+            <path
+              d="M16 7c3.8 3.6 5.2 7.4 5.2 11.4L16 15.6l-5.2 2.8c0-4 1.4-7.8 5.2-11.4z"
+              fill="#1B48E8"
+            />
+          </svg>
+          <span className="fm-portal-brand-title">{title}</span>
+        </div>
+        <span style={{ fontSize: 12, opacity: 0.9, whiteSpace: "nowrap" }}>{meta}</span>
+      </header>
+    );
+  }
+
   if (loadingPortal) {
     return (
-      <div className="portal-page">
-        <div className="portal-card">
-          <div className="portal-body" style={{ textAlign: "center", padding: 32 }}>
-            Loading support portal...
+      <div className="fm-portal-page dot-canvas">
+        {renderHeader("Support", "Loading…")}
+        <main className="fm-portal-body">
+          <div className="fm-card fm-card-pad" style={{ textAlign: "center", color: "var(--text-muted)" }}>
+            Loading support portal…
           </div>
-        </div>
+        </main>
       </div>
     );
   }
 
   if (portalError || !portalInfo) {
     return (
-      <div className="portal-page">
-        <div className="portal-card">
-          <div className="blue-header">
-            <span className="blue-header-title">Portal not found</span>
-          </div>
-          <div className="portal-body" style={{ textAlign: "center" }}>
-            <p style={{ color: "var(--text-muted)", margin: 0 }}>
+      <div className="fm-portal-page dot-canvas">
+        {renderHeader("Portal not found", "404")}
+        <main className="fm-portal-body">
+          <div className="fm-card fm-card-pad" style={{ textAlign: "center" }}>
+            <h2 style={{ fontSize: 28, marginBottom: 8 }}>Portal not found</h2>
+            <p style={{ color: "var(--text-muted)", marginBottom: 18 }}>
               No company portal exists at <code>/support/{slug}</code>.
             </p>
             <button
               type="button"
-              className="btn btn-blue btn-full"
+              className="btn btn-ink btn-full"
               onClick={() => onNavigate("/")}
             >
-              Go to Login
+              Go to workspace login
             </button>
           </div>
-        </div>
+        </main>
       </div>
     );
   }
 
-  // Screen: Sign in / Sign up
   if (!isSignedIntoThisPortal) {
     return (
-      <div className="portal-page">
-        <div className="portal-card">
-          <div className="blue-header">
-            <span className="blue-header-title">{portalInfo.name}</span>
-            <span className="blue-header-meta">Customer</span>
+      <div className="fm-portal-page dot-canvas">
+        {renderHeader(portalInfo.name, "Customer Portal")}
+        <main className="fm-portal-body" style={{ maxWidth: 440 }}>
+          <div style={{ textAlign: "center", marginBottom: 20 }}>
+            <h1 style={{ fontSize: 34, lineHeight: 1.05, marginBottom: 6 }}>
+              {portalInfo.name}
+            </h1>
+            <p style={{ fontSize: 13.5, color: "var(--text-muted)" }}>
+              Sign in or create an account to open and track your requests.
+            </p>
           </div>
-          <div className="portal-body">
-            <div className="tabs" style={{ marginBottom: 4 }}>
+
+          <div className="fm-card fm-card-pad">
+            <div className="fm-tabs">
               <button
                 type="button"
-                className={`tab-btn ${authMode === "login" ? "active" : ""}`}
+                className={`fm-tab ${authMode === "login" ? "active" : ""}`}
                 onClick={() => {
                   setAuthMode("login");
                   setAuthError("");
@@ -283,7 +311,7 @@ export default function CustomerPortal({
               </button>
               <button
                 type="button"
-                className={`tab-btn ${authMode === "signup" ? "active" : ""}`}
+                className={`fm-tab ${authMode === "signup" ? "active" : ""}`}
                 onClick={() => {
                   setAuthMode("signup");
                   setAuthError("");
@@ -296,7 +324,7 @@ export default function CustomerPortal({
             <form onSubmit={handlePortalAuth} className="form-stack">
               {authMode === "signup" && (
                 <div className="field">
-                  <label htmlFor="p-name">Name</label>
+                  <label htmlFor="p-name">Full name</label>
                   <input
                     id="p-name"
                     className="input"
@@ -333,40 +361,27 @@ export default function CustomerPortal({
                 />
               </div>
               {authError && <div className="alert-error">{authError}</div>}
-              <button type="submit" className="btn btn-blue btn-full" disabled={authSubmitting}>
+              <button type="submit" className="btn btn-ink btn-full" disabled={authSubmitting}>
                 {authSubmitting
-                  ? "Please wait..."
+                  ? "Please wait…"
                   : authMode === "signup"
-                    ? "Sign up"
+                    ? "Create account"
                     : "Sign in"}
               </button>
             </form>
           </div>
-        </div>
+        </main>
       </div>
     );
   }
 
-  // Screen: New ticket (PDF p. 7 left phone)
   if (screen === "new") {
     return (
-      <div className="portal-page">
-        <div className="portal-card">
-          <div className="blue-header">
-            <div className="blue-header-left">
-              <button
-                type="button"
-                className="header-back-btn"
-                onClick={() => setScreen("list")}
-              >
-                ←
-              </button>
-              <span className="blue-header-title">New ticket</span>
-            </div>
-            <span className="blue-header-meta">{portalInfo.name}</span>
-          </div>
-
-          <form onSubmit={handleCreateTicket} className="portal-body form-stack">
+      <div className="fm-portal-page dot-canvas">
+        {renderHeader("New ticket", portalInfo.name, () => setScreen("list"))}
+        <main className="fm-portal-body">
+          <h1 style={{ fontSize: 32, marginBottom: 14 }}>Open a request</h1>
+          <form onSubmit={handleCreateTicket} className="fm-card fm-card-pad form-stack">
             <div className="field">
               <label htmlFor="t-subject">Subject</label>
               <input
@@ -410,12 +425,12 @@ export default function CustomerPortal({
 
             <div className="field">
               <label>Priority</label>
-              <div className="priority-group">
+              <div className="fm-priority-seg">
                 {["low", "normal", "high"].map((p) => (
                   <button
                     key={p}
                     type="button"
-                    className={`priority-btn ${priority === p ? "active" : ""}`}
+                    className={`fm-priority-btn ${priority === p ? "active" : ""}`}
                     onClick={() => setPriority(p)}
                   >
                     {p}
@@ -426,81 +441,61 @@ export default function CustomerPortal({
 
             {error && <div className="alert-error">{error}</div>}
 
-            <button type="submit" className="btn btn-blue btn-full" disabled={creating}>
-              {creating ? "Opening..." : "Open ticket"}
+            <button type="submit" className="btn btn-ink btn-full" disabled={creating}>
+              {creating ? "Opening…" : "Open ticket"}
             </button>
           </form>
-        </div>
+        </main>
       </div>
     );
   }
 
-  // Screen: Customer Conversation (PDF p. 19 right phone — replies only!)
   if (screen === "thread" && selectedTicket) {
     return (
-      <div className="portal-page">
-        <div className="portal-card">
-          <div className="blue-header">
-            <div className="blue-header-left">
-              <button
-                type="button"
-                className="header-back-btn"
-                onClick={() => {
-                  setScreen("list");
-                  setSelectedTicket(null);
-                  setMessages([]);
-                }}
-              >
-                ←
-              </button>
-              <span className="blue-header-title">Ticket #{selectedTicket.number}</span>
+      <div className="fm-portal-page dot-canvas">
+        {renderHeader(`Ticket #${selectedTicket.number}`, "Customer", () => {
+          setScreen("list");
+          setSelectedTicket(null);
+          setMessages([]);
+        })}
+
+        <main className="fm-portal-body">
+          <div className="fm-card fm-card-pad" style={{ marginBottom: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
+              <em className="draft-tag">#{selectedTicket.number}</em>
+              <span className={`badge badge-${selectedTicket.status}`}>
+                {selectedTicket.status}
+              </span>
             </div>
-            <span className="blue-header-meta">Customer</span>
+            <h2 style={{ fontSize: 24, lineHeight: 1.15, marginBottom: 4 }}>
+              {selectedTicket.subject}
+            </h2>
+            <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+              {selectedTicket.category} · {selectedTicket.priority} priority
+            </div>
           </div>
 
-          <div
-            style={{
-              padding: "12px 18px",
-              borderBottom: "1px solid var(--border)",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>{selectedTicket.subject}</div>
-              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                {selectedTicket.category} · {selectedTicket.priority}
+          <div className="fm-thread" style={{ marginBottom: 14 }}>
+            <div className="fm-node right">
+              <div className="fm-node-head">
+                You
+                <span>{formatDhakaDateTime(selectedTicket.created_at)}</span>
               </div>
-            </div>
-            <span className={`badge badge-${selectedTicket.status}`}>
-              {selectedTicket.status}
-            </span>
-          </div>
-
-          <div className="convo-messages" style={{ background: "#fff" }}>
-            {/* Customer's own opening description on the RIGHT in blue (PDF p. 19) */}
-            <div className="bubble-wrap right">
-              <div className="bubble-meta">
-                You · {formatDhakaDateTime(selectedTicket.created_at)}
-              </div>
-              <div className="bubble bubble-blue">{selectedTicket.description}</div>
+              <div className="fm-node-body">{selectedTicket.description}</div>
             </div>
 
             {loadingMsgs ? (
-              <div className="convo-meta">Loading replies...</div>
+              <div style={{ fontSize: 13, color: "var(--text-muted)" }}>Loading replies…</div>
             ) : (
               messages.map((m) => {
                 const isMine = m.author_id === user.id;
                 return (
-                  <div key={m.id} className={`bubble-wrap ${isMine ? "right" : "left"}`}>
-                    <div className="bubble-meta">
-                      {isMine ? "You" : m.author_name} · {formatDhakaDateTime(m.created_at)}
+                  <div key={m.id} className={`fm-node ${isMine ? "right" : "left"}`}>
+                    <div className="fm-node-head">
+                      {isMine ? "You" : m.author_name}
+                      <span>{formatDhakaDateTime(m.created_at)}</span>
                     </div>
-                    <div className={`bubble ${isMine ? "bubble-blue" : "bubble-grey"}`}>
-                      {m.body}
-                    </div>
+                    <div className="fm-node-body">{m.body}</div>
                   </div>
                 );
               })
@@ -508,25 +503,19 @@ export default function CustomerPortal({
           </div>
 
           {error && (
-            <div style={{ padding: "0 18px 8px" }}>
-              <div className="alert-error">{error}</div>
+            <div className="alert-error" style={{ marginBottom: 12 }}>
+              {error}
             </div>
           )}
 
           {/* DESK-10: Rating card after ticket is Resolved / Closed */}
           {(selectedTicket.status === "resolved" || selectedTicket.status === "closed") && (
-            <div
-              style={{
-                padding: "14px 18px",
-                borderTop: "1px solid var(--border)",
-                background: "#f8fafc",
-              }}
-            >
+            <div className="fm-card fm-card-pad" style={{ marginBottom: 14 }}>
               {selectedTicket.rating ? (
-                <div style={{ fontSize: 13 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                <div style={{ fontSize: 13.5 }}>
+                  <div style={{ fontWeight: 500, marginBottom: 4 }}>
                     Your rating:{" "}
-                    <span style={{ color: "#d97706", letterSpacing: 1 }}>
+                    <span style={{ color: "var(--orange)", letterSpacing: 1 }}>
                       {"★".repeat(selectedTicket.rating.stars)}
                       {"☆".repeat(5 - selectedTicket.rating.stars)}
                     </span>{" "}
@@ -539,8 +528,8 @@ export default function CustomerPortal({
                   )}
                 </div>
               ) : (
-                <form onSubmit={handleSubmitRating} className="form-stack" style={{ gap: 8 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700 }}>
+                <form onSubmit={handleSubmitRating} className="form-stack" style={{ gap: 10 }}>
+                  <div style={{ fontSize: 13, fontWeight: 500 }}>
                     How was our support? Rate this ticket:
                   </div>
                   <div style={{ display: "flex", gap: 6 }}>
@@ -553,12 +542,11 @@ export default function CustomerPortal({
                         style={{
                           fontSize: 22,
                           lineHeight: 1,
-                          padding: "4px 6px",
+                          padding: "5px 8px",
                           borderRadius: 6,
                           border: "1px solid var(--border-strong)",
                           background: "#fff",
-                          color: star <= ratingStars ? "#d97706" : "#9ca3af",
-                          cursor: "pointer",
+                          color: star <= ratingStars ? "#f08a24" : "#d4d4d8",
                         }}
                       >
                         ★
@@ -567,7 +555,7 @@ export default function CustomerPortal({
                   </div>
                   <input
                     className="input"
-                    placeholder="Optional comment..."
+                    placeholder="Optional comment…"
                     value={ratingComment}
                     onChange={(e) => setRatingComment(e.target.value)}
                     disabled={ratingSubmitting}
@@ -575,18 +563,18 @@ export default function CustomerPortal({
                   {ratingError && <div className="alert-error">{ratingError}</div>}
                   <button
                     type="submit"
-                    className="btn btn-outline-blue"
+                    className="pillb k"
+                    style={{ alignSelf: "flex-start", height: 32, padding: "0 14px" }}
                     disabled={ratingSubmitting || ratingStars < 1}
-                    style={{ alignSelf: "flex-start", padding: "6px 12px", fontSize: 13 }}
                   >
-                    {ratingSubmitting ? "Submitting..." : "Submit rating"}
+                    {ratingSubmitting ? "Submitting…" : "Submit rating"}
                   </button>
                 </form>
               )}
             </div>
           )}
 
-          <form onSubmit={handleSendReply} className="composer">
+          <form onSubmit={handleSendReply} className="fm-composer">
             {selectedTicket.status === "closed" ? (
               <div style={{ fontSize: 13, color: "var(--text-muted)", textAlign: "center" }}>
                 This ticket is Closed and cannot receive new replies.
@@ -596,113 +584,132 @@ export default function CustomerPortal({
                 <textarea
                   rows={2}
                   className="textarea"
-                  placeholder="Write a reply..."
+                  placeholder="Write a reply…"
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
                   disabled={sending}
                 />
-                {(selectedTicket.status === "pending" ||
-                  selectedTicket.status === "resolved") && (
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    Replying will reopen this ticket.
-                  </div>
-                )}
-                <button
-                  type="submit"
-                  className="btn btn-blue btn-full"
-                  disabled={sending || !replyText.trim()}
-                >
-                  {sending ? "Sending..." : "Send"}
-                </button>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                    {selectedTicket.status === "pending" || selectedTicket.status === "resolved"
+                      ? "Replying will reopen this ticket."
+                      : "Times shown in Asia/Dhaka"}
+                  </span>
+                  <button
+                    type="submit"
+                    className="pillb k"
+                    style={{ height: 32, padding: "0 16px" }}
+                    disabled={sending || !replyText.trim()}
+                  >
+                    {sending ? "Sending…" : "Send"}
+                  </button>
+                </div>
               </>
             )}
           </form>
-        </div>
+        </main>
       </div>
     );
   }
 
-  // Screen: My tickets (PDF p. 7 middle phone)
   return (
-    <div className="portal-page">
-      <div className="portal-card">
-        <div className="blue-header">
-          <span className="blue-header-title">My tickets</span>
-          <span className="blue-header-meta">Customer</span>
+    <div className="fm-portal-page dot-canvas">
+      {renderHeader("My tickets", portalInfo.name)}
+
+      <main className="fm-portal-body">
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            gap: 12,
+            marginBottom: 16,
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <h1 style={{ fontSize: 34, lineHeight: 1.05 }}>My tickets</h1>
+            <p style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 4 }}>
+              Signed in as {user.name}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ink"
+            style={{ borderRadius: 99, height: 36 }}
+            onClick={() => setScreen("new")}
+          >
+            + New ticket
+          </button>
         </div>
 
-        <div className="portal-body">
-          {error && <div className="alert-error">{error}</div>}
+        {error && (
+          <div className="alert-error" style={{ marginBottom: 12 }}>
+            {error}
+          </div>
+        )}
 
+        <div className="fm-card">
           {loadingTickets ? (
-            <div style={{ color: "var(--text-muted)", fontSize: 14 }}>Loading tickets...</div>
+            <div className="fm-card-pad" style={{ color: "var(--text-muted)", fontSize: 13 }}>
+              Loading tickets…
+            </div>
           ) : tickets.length === 0 ? (
-            <div style={{ color: "var(--text-muted)", fontSize: 14, textAlign: "center", padding: "16px 0" }}>
+            <div className="fm-card-pad" style={{ textAlign: "center", color: "var(--text-muted)", fontSize: 13 }}>
               You haven&apos;t opened any tickets yet.
             </div>
           ) : (
-            <div>
+            <div className="fm-ticket-list">
               {tickets.map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  className="portal-ticket-row"
+                  className="fm-ticket-row"
                   onClick={() => openTicketThread(t)}
                 >
-                  <span className="portal-ticket-title">
-                    <strong>#{t.number}</strong> {t.subject}
-                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="fm-ticket-title-row">
+                      <span className="fm-ticket-num">#{t.number}</span>
+                      <span className="fm-ticket-subject">{t.subject}</span>
+                    </div>
+                    <div className="fm-ticket-meta">
+                      {t.category} · {t.priority} · {formatDhakaDateTime(t.created_at)}
+                    </div>
+                  </div>
                   <span className={`badge badge-${t.status}`}>{t.status}</span>
                 </button>
               ))}
             </div>
           )}
+        </div>
 
-          <button
-            type="button"
-            className="btn btn-outline-blue btn-full"
-            onClick={() => setScreen("new")}
-          >
-            + New ticket
-          </button>
-
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              paddingTop: 10,
-              borderTop: "1px solid var(--border)",
-              fontSize: 12.5,
-              color: "var(--text-muted)",
-            }}
-          >
-            <span>
-              {user.name} · {portalInfo.name}
-            </span>
-            <div style={{ display: "flex", gap: 6 }}>
-              {user.role !== "customer" && (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{ padding: "4px 8px", fontSize: 12 }}
-                  onClick={() => onNavigate("/")}
-                >
-                  Agent view
-                </button>
-              )}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginTop: 18,
+            fontSize: 12.5,
+            color: "var(--text-muted)",
+          }}
+        >
+          <span>{portalInfo.name}</span>
+          <div style={{ display: "flex", gap: 6 }}>
+            {user.role !== "customer" && (
               <button
                 type="button"
-                className="btn btn-ghost"
-                style={{ padding: "4px 8px", fontSize: 12 }}
-                onClick={onLogout}
+                className="pillb"
+                onClick={() => onNavigate("/")}
               >
-                Log out
+                Agent view
               </button>
-            </div>
+            )}
+            <button type="button" className="pillb" onClick={onLogout}>
+              Log out
+            </button>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

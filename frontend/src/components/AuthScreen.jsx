@@ -10,6 +10,19 @@ function slugify(value) {
     .slice(0, 50);
 }
 
+function BrandMark() {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <circle cx="16" cy="16" r="16" fill="#fff" />
+      <path
+        d="M16 6.5c4.2 4 5.8 8.2 5.8 12.6L16 16l-5.8 3.1c0-4.4 1.6-8.6 5.8-12.6z"
+        fill="#1B48E8"
+      />
+      <path d="M16 18.5l4.6 6.5h-9.2z" fill="#1B48E8" />
+    </svg>
+  );
+}
+
 export default function AuthScreen({ onAuthSuccess, onNavigate }) {
   const [mode, setMode] = useState("login"); // login | signup
   const [companyName, setCompanyName] = useState("");
@@ -54,18 +67,46 @@ export default function AuthScreen({ onAuthSuccess, onNavigate }) {
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <div className="blue-header">
-          <span className="blue-header-title">Team Delta Helpdesk</span>
-          <span className="blue-header-meta">Agent</span>
+    <div className="fm-hero">
+      <nav className="fm-nav" aria-label="Main">
+        <span className="fm-brand">
+          <BrandMark />
+          Team Delta
+        </span>
+        <button
+          type="button"
+          className="btn btn-white"
+          style={{ borderRadius: 99, height: 36 }}
+          onClick={() => onNavigate("/support/dhakanet")}
+        >
+          Customer Portal →
+        </button>
+      </nav>
+
+      <main className="fm-auth-body">
+        <div>
+          <span className="fm-hero-badge">
+            <i>
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4">
+                <path d="m12 4 9 4.5-9 4.5-9-4.5z" fill="currentColor" />
+                <path d="m3 13 9 4.5 9-4.5" />
+              </svg>
+            </i>
+            Multi-tenant helpdesk · Project I2
+          </span>
+          <h1 className="fm-hero-title">
+            Support that adapts to every team
+          </h1>
+          <p className="fm-hero-sub">
+            One calm workspace for customer portals, internal notes, overdue alerts, and clean ticket resolution across every company.
+          </p>
         </div>
 
-        <div className="auth-body">
-          <div className="tabs" role="tablist">
+        <section className="fm-float-card" aria-label="Sign in or create company workspace">
+          <div className="fm-tabs" role="tablist">
             <button
               type="button"
-              className={`tab-btn ${mode === "login" ? "active" : ""}`}
+              className={`fm-tab ${mode === "login" ? "active" : ""}`}
               onClick={() => {
                 setMode("login");
                 setError("");
@@ -75,13 +116,13 @@ export default function AuthScreen({ onAuthSuccess, onNavigate }) {
             </button>
             <button
               type="button"
-              className={`tab-btn ${mode === "signup" ? "active" : ""}`}
+              className={`fm-tab ${mode === "signup" ? "active" : ""}`}
               onClick={() => {
                 setMode("signup");
                 setError("");
               }}
             >
-              Sign up company
+              Create company
             </button>
           </div>
 
@@ -113,7 +154,7 @@ export default function AuthScreen({ onAuthSuccess, onNavigate }) {
                     required
                   />
                   <div className="field-hint">
-                    Customer portal: <code>/support/{slug || "company"}</code>
+                    Customers visit <code>/support/{slug || "company"}</code>
                   </div>
                 </div>
                 <div className="field">
@@ -159,11 +200,16 @@ export default function AuthScreen({ onAuthSuccess, onNavigate }) {
 
             {error && <div className="alert-error">{error}</div>}
 
-            <button type="submit" className="btn btn-blue btn-full" disabled={submitting}>
+            <button
+              type="submit"
+              className="btn btn-ink btn-full"
+              style={{ height: 40, borderRadius: 6 }}
+              disabled={submitting}
+            >
               {submitting
                 ? "Please wait..."
                 : mode === "login"
-                  ? "Log in"
+                  ? "Sign in to workspace"
                   : "Create workspace"}
             </button>
           </form>
@@ -176,24 +222,22 @@ export default function AuthScreen({ onAuthSuccess, onNavigate }) {
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
-              fontSize: 13,
+              fontSize: 12.5,
               color: "var(--text-muted)",
               gap: 8,
-              flexWrap: "wrap",
             }}
           >
-            <span>Customer?</span>
+            <span>Opening a support ticket?</span>
             <button
               type="button"
-              className="btn btn-ghost"
-              style={{ color: "var(--blue)", padding: "4px 8px" }}
+              style={{ color: "var(--blue)", fontWeight: 500, fontSize: 12.5 }}
               onClick={() => onNavigate("/support/dhakanet")}
             >
-              Open /support/dhakanet →
+              /support/dhakanet →
             </button>
           </div>
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }

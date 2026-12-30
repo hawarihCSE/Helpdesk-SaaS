@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { apiRequest, formatDhakaDateTime } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { apiRequest, formatDhakaDateTime, getInitials } from "../api";
 
 // DESK-02: Allowed status transitions (server enforces the same rule)
 const ALLOWED_NEXT_STATUSES = {
@@ -13,9 +13,13 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
   const [page, setPage] = useState("tickets"); // tickets | thread | agents | saved
   const [view, setView] = useState("mine"); // mine | unassigned | all
   const [statusFilter, setStatusFilter] = useState(""); // "" | open | pending | resolved | closed
+  const [search, setSearch] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const searchInputRef = useRef(null);
 
   const [tickets, setTickets] = useState([]);
   const [agents, setAgents] = useState([]);
+  const [savedReplies, setSavedReplies] = useState([]);
   const [selectedTicket, setSelectedTicket] = useState(null);
   const [messages, setMessages] = useState([]);
 
@@ -36,8 +40,7 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
   const [agentErr, setAgentErr] = useState("");
   const [creatingAgent, setCreatingAgent] = useState(false);
 
-  // DESK-09: Saved replies state
-  const [savedReplies, setSavedReplies] = useState([]);
+  // DESK-09: Saved replies form
   const [srTitle, setSrTitle] = useState("");
   const [srBody, setSrBody] = useState("");
   const [srMsg, setSrMsg] = useState("");
@@ -48,6 +51,15 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
     try {
       const data = await apiRequest("/agents", { token });
       setAgents(data);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function loadSavedReplies() {
+    try {
+      const data = await apiRequest("/saved-replies", { token });
+      setSavedReplies(data);
     } catch {
       // ignore
     }
@@ -73,48 +85,18 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
     }
   }
 
-  async function openTicket(ticket) {
-    setSelectedTicket(ticket);
-    setComposerMode("reply");
-    setDraft("");
-    setPage("thread");
-    setLoadingMsgs(true);
-    setError("");
-    try {
-      const data = await apiRequest(`/tickets/${ticket.id}/messages`, { token });
-      setMessages(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoadingMsgs(false);
-    }
-  }
-
-  async function loadSavedReplies() {
-    try {
-      const data = await apiRequest("/saved-replies", { token });
-      setSavedReplies(data);
-    } catch {
-      // ignore
-    }
-  }
-
   useEffect(() => {
     let active = true;
     apiRequest("/agents", { token })
       .then((data) => {
         if (active) setAgents(data);
       })
-      .catch(() => {
-        // ignore
-      });
+      .catch(() => {});
     apiRequest("/saved-replies", { token })
       .then((data) => {
         if (active) setSavedReplies(data);
       })
-      .catch(() => {
-        // ignore
-      });
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -141,6 +123,47 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
       active = false;
     };
   }, [token, view, statusFilter]);
+
+  useEffect(() => {
+    function handleKeyDown(e) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const visibleTickets = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return tickets;
+    return tickets.filter(
+      (t) =>
+        String(t.number).includes(q) ||
+        t.subject.toLowerCase().includes(q) ||
+        t.customer_name.toLowerCase().includes(q) ||
+        t.category.toLowerCase().includes(q)
+    );
+  }, [tickets, search]);
+
+  async function openTicket(ticket) {
+    setSelectedTicket(ticket);
+    setComposerMode("reply");
+    setDraft("");
+    setPage("thread");
+    setMobileMenuOpen(false);
+    setLoadingMsgs(true);
+    setError("");
+    try {
+      const data = await apiRequest(`/tickets/${ticket.id}/messages`, { token });
+      setMessages(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingMsgs(false);
+    }
+  }
 
   async function handleAssign(ticketId, assigneeId) {
     if (!assigneeId) return;
@@ -284,504 +307,687 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
     return `assigned to ${ticket.assignee_name || "agent"}`;
   }
 
-  // Screen: Agent Conversation (PDF p. 7 & p. 19)
-  if (page === "thread" && selectedTicket) {
-    const nextStatuses = ALLOWED_NEXT_STATUSES[selectedTicket.status] || [];
-    const replyLocked =
-      selectedTicket.status === "closed" && composerMode === "reply";
-
-    return (
-      <div className="convo-shell">
-        <div className="panel">
-          <div className="blue-header">
-            <div className="blue-header-left">
-              <button
-                type="button"
-                className="header-back-btn"
-                onClick={() => {
-                  setPage("tickets");
-                  setSelectedTicket(null);
-                  setMessages([]);
-                }}
-              >
-                ← Back
-              </button>
-              <span className="blue-header-title">Ticket #{selectedTicket.number}</span>
-            </div>
-            <span className="blue-header-meta">Agent</span>
-          </div>
-
-          <div className="convo-controls">
-            <div className="convo-controls-row">
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                {selectedTicket.is_overdue && (
-                  <span className="badge badge-overdue">Overdue</span>
-                )}
-                <span className={`badge badge-${selectedTicket.status}`}>
-                  {selectedTicket.status}
-                </span>
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <select
-                  className="select"
-                  style={{ width: "auto", padding: "5px 8px", fontSize: 12.5 }}
-                  value={selectedTicket.assignee_id || ""}
-                  onChange={(e) => handleAssign(selectedTicket.id, e.target.value)}
-                  aria-label="Assign agent"
-                >
-                  <option value="">Unassigned</option>
-                  {agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.role})
-                    </option>
-                  ))}
-                </select>
-
-                {nextStatuses.map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    className="btn btn-outline"
-                    style={{ padding: "5px 10px", fontSize: 12, textTransform: "capitalize" }}
-                    onClick={() => handleStatusChange(selectedTicket.id, st)}
-                  >
-                    Mark {st}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <h2 className="convo-subject">{selectedTicket.subject}</h2>
-              <div className="convo-meta">
-                {selectedTicket.customer_name} · {selectedTicket.category} ·{" "}
-                {selectedTicket.priority} priority ·{" "}
-                {formatDhakaDateTime(selectedTicket.created_at)}
-              </div>
-              {selectedTicket.rating && (
-                <div
-                  style={{
-                    marginTop: 6,
-                    fontSize: 12.5,
-                    color: "#92400e",
-                    background: "#fef3c7",
-                    padding: "5px 10px",
-                    borderRadius: 6,
-                    display: "inline-block",
-                  }}
-                >
-                  Customer rating:{" "}
-                  <strong>
-                    {"★".repeat(selectedTicket.rating.stars)}
-                    {"☆".repeat(5 - selectedTicket.rating.stars)} ({selectedTicket.rating.stars}/5)
-                  </strong>
-                  {selectedTicket.rating.comment ? ` — "${selectedTicket.rating.comment}"` : ""}
-                </div>
-              )}
-            </div>
-
-            {error && <div className="alert-error">{error}</div>}
-          </div>
-
-          <div className="convo-messages">
-            {/* Opening customer message */}
-            <div className="bubble-wrap left">
-              <div className="bubble-meta">
-                {selectedTicket.customer_name} · {formatDhakaDateTime(selectedTicket.created_at)}
-              </div>
-              <div className="bubble bubble-white">{selectedTicket.description}</div>
-            </div>
-
-            {loadingMsgs ? (
-              <div className="convo-meta">Loading messages...</div>
-            ) : (
-              messages.map((m) => {
-                if (m.is_internal) {
-                  return (
-                    <div key={m.id} className="bubble-wrap note">
-                      <div className="bubble bubble-note">
-                        <strong>Note:</strong> {m.body}
-                        <div className="bubble-meta" style={{ marginTop: 4, color: "#92400e" }}>
-                          Internal note · {m.author_name} · {formatDhakaDateTime(m.created_at)}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                }
-
-                const isAgent = m.author_role === "owner" || m.author_role === "agent";
-                return (
-                  <div key={m.id} className={`bubble-wrap ${isAgent ? "right" : "left"}`}>
-                    <div className="bubble-meta">
-                      {m.author_name} · {formatDhakaDateTime(m.created_at)}
-                    </div>
-                    <div className={`bubble ${isAgent ? "bubble-blue" : "bubble-white"}`}>
-                      {m.body}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          <form
-            onSubmit={handleSend}
-            className={`composer ${composerMode === "note" ? "note-mode" : ""}`}
-          >
-            <div className="mode-pills" style={{ justifyContent: "space-between", flexWrap: "wrap", alignItems: "center" }}>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button
-                  type="button"
-                  className={`mode-pill ${composerMode === "reply" ? "active-reply" : ""}`}
-                  onClick={() => setComposerMode("reply")}
-                >
-                  Reply
-                </button>
-                <button
-                  type="button"
-                  className={`mode-pill ${composerMode === "note" ? "active-note" : ""}`}
-                  onClick={() => setComposerMode("note")}
-                >
-                  Internal note
-                </button>
-              </div>
-
-              {composerMode === "reply" && !replyLocked && savedReplies.length > 0 && (
-                <select
-                  className="select"
-                  style={{ width: "auto", padding: "5px 8px", fontSize: 12.5 }}
-                  value=""
-                  onChange={(e) => handleInsertSavedReply(e.target.value)}
-                  aria-label="Insert saved reply"
-                >
-                  <option value="">Insert saved reply…</option>
-                  {savedReplies.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.title}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            <textarea
-              rows={3}
-              className="textarea"
-              placeholder={
-                replyLocked
-                  ? "This ticket is Closed and cannot receive public replies."
-                  : composerMode === "note"
-                    ? "Write an internal note (only agents see this)..."
-                    : "Write a reply..."
-              }
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              disabled={replyLocked || sending}
-            />
-
-            <button
-              type="submit"
-              className={`btn btn-full ${composerMode === "note" ? "btn-amber" : "btn-blue"}`}
-              disabled={sending || replyLocked || !draft.trim()}
-            >
-              {sending ? "Sending..." : composerMode === "note" ? "Save note" : "Send"}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
+  function selectQueue(nextView) {
+    setView(nextView);
+    setPage("tickets");
+    setSelectedTicket(null);
+    setMobileMenuOpen(false);
   }
 
+  const breadcrumbCurrent =
+    page === "thread" && selectedTicket
+      ? `Ticket #${selectedTicket.number}`
+      : page === "saved"
+        ? "Saved Replies"
+        : page === "agents"
+          ? "Agents"
+          : view === "mine"
+            ? "My Tickets"
+            : view === "unassigned"
+              ? "Unassigned"
+              : "All Tickets";
+
   return (
-    <div>
-      {/* Clean top bar */}
-      <header className="agent-topbar">
-        <div>
-          <div className="agent-topbar-title">{workspace?.name || "Helpdesk"}</div>
-          <div className="agent-topbar-sub">
-            Signed in as {user?.name} ({user?.role})
+    <div className="fm-shell">
+      {mobileMenuOpen && (
+        <div className="fm-backdrop" onClick={() => setMobileMenuOpen(false)} />
+      )}
+
+      {/* Flowmead Minimal Sidebar (#FCFCFD) */}
+      <aside className={`fm-side ${mobileMenuOpen ? "open" : ""}`}>
+        <div className="fm-side-brand">
+          <div className="fm-side-brand-left">
+            <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+              <circle cx="16" cy="16" r="16" fill="#1B48E8" />
+              <path
+                d="M16 7c3.8 3.6 5.2 7.4 5.2 11.4L16 15.6l-5.2 2.8c0-4 1.4-7.8 5.2-11.4z"
+                fill="#fff"
+              />
+            </svg>
+            <div style={{ minWidth: 0 }}>
+              <b>Helpdesk</b>
+              <div className="fm-side-ws">{workspace?.name || "Workspace"}</div>
+            </div>
           </div>
         </div>
-        <div className="agent-topbar-actions">
-          <button
-            type="button"
-            className={`btn ${page === "tickets" ? "btn-blue" : "btn-outline"}`}
-            style={{ padding: "6px 12px", fontSize: 13 }}
-            onClick={() => setPage("tickets")}
-          >
-            Tickets
-          </button>
-          <button
-            type="button"
-            className={`btn ${page === "saved" ? "btn-blue" : "btn-outline"}`}
-            style={{ padding: "6px 12px", fontSize: 13 }}
-            onClick={() => setPage("saved")}
-          >
+
+        <label className="fm-search" aria-label="Search tickets">
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="m10.5 10.5 3 3" />
+          </svg>
+          <input
+            ref={searchInputRef}
+            placeholder="Search…"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              if (page !== "tickets") setPage("tickets");
+            }}
+          />
+          <kbd>⌘K</kbd>
+        </label>
+
+        <small className="fm-side-label">Queue</small>
+        <button
+          type="button"
+          className={`fm-nav-item ${page === "tickets" && view === "mine" ? "on" : ""}`}
+          onClick={() => selectQueue("mine")}
+        >
+          <span className="fm-nav-left">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+              <path d="M2.5 7 8 2.5 13.5 7v6.5h-11z" />
+              <path d="M6 11h4" />
+            </svg>
+            My tickets
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`fm-nav-item ${page === "tickets" && view === "unassigned" ? "on" : ""}`}
+          onClick={() => selectQueue("unassigned")}
+        >
+          <span className="fm-nav-left">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+              <circle cx="8" cy="3.5" r="1.8" />
+              <circle cx="3.5" cy="12.5" r="1.8" />
+              <circle cx="12.5" cy="12.5" r="1.8" />
+              <path d="M8 5.3V8M3.5 10.7V8h9v2.7" />
+            </svg>
+            Unassigned
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`fm-nav-item ${page === "tickets" && view === "all" ? "on" : ""}`}
+          onClick={() => selectQueue("all")}
+        >
+          <span className="fm-nav-left">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+              <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+              <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+              <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+              <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+            </svg>
+            All tickets
+          </span>
+        </button>
+
+        <small className="fm-side-label">Workspace</small>
+        <button
+          type="button"
+          className={`fm-nav-item ${page === "saved" ? "on" : ""}`}
+          onClick={() => {
+            setPage("saved");
+            setMobileMenuOpen(false);
+          }}
+        >
+          <span className="fm-nav-left">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+              <rect x="3" y="2.5" width="10" height="11" rx="1.5" />
+              <path d="M5.5 6h5M5.5 9h5" />
+            </svg>
             Saved replies
-          </button>
-          <button
-            type="button"
-            className={`btn ${page === "agents" ? "btn-blue" : "btn-outline"}`}
-            style={{ padding: "6px 12px", fontSize: 13 }}
-            onClick={() => setPage("agents")}
-          >
+          </span>
+          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{savedReplies.length}</span>
+        </button>
+        <button
+          type="button"
+          className={`fm-nav-item ${page === "agents" ? "on" : ""}`}
+          onClick={() => {
+            setPage("agents");
+            setMobileMenuOpen(false);
+          }}
+        >
+          <span className="fm-nav-left">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+              <circle cx="8" cy="5.5" r="2.5" />
+              <path d="M3 13c.7-2.6 2.7-4 5-4s4.3 1.4 5 4" />
+            </svg>
             Agents
-          </button>
-          {workspace?.slug && (
-            <button
-              type="button"
-              className="btn btn-outline"
-              style={{ padding: "6px 12px", fontSize: 13 }}
-              onClick={() => onNavigate(`/support/${workspace.slug}`)}
-            >
-              Portal ↗
-            </button>
-          )}
+          </span>
+          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{agents.length}</span>
+        </button>
+        {workspace?.slug && (
           <button
             type="button"
-            className="btn btn-ghost"
-            style={{ padding: "6px 10px", fontSize: 13 }}
+            className="fm-nav-item"
+            onClick={() => onNavigate(`/support/${workspace.slug}`)}
+          >
+            <span className="fm-nav-left">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+                <path d="M6 3H3v10h10v-3M9 3h4v4M13 3 7.5 8.5" />
+              </svg>
+              Portal ↗
+            </span>
+          </button>
+        )}
+
+        <div className="fm-side-foot">
+          <div className="fm-user-row">
+            <span className="avatar-circle cobalt">{getInitials(user?.name)}</span>
+            <div style={{ minWidth: 0 }}>
+              <div className="fm-user-name">{user?.name}</div>
+              <div className="fm-user-role">{user?.role}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline btn-full"
+            style={{ height: 32, borderRadius: 99, fontSize: 12 }}
             onClick={onLogout}
           >
             Log out
           </button>
         </div>
-      </header>
+      </aside>
 
-      <main className="agent-container">
-        {page === "saved" ? (
-          <div className="agents-layout">
-            <div className="panel">
-              <div className="panel-body">
-                <h2 className="list-heading" style={{ fontSize: 18 }}>
-                  Saved replies ({savedReplies.length})
-                </h2>
-                {savedReplies.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>
-                    No saved replies yet. Add a template on the right to insert and edit it inside any ticket reply.
-                  </p>
-                ) : (
-                  savedReplies.map((r) => (
-                    <div key={r.id} className="agent-item" style={{ alignItems: "flex-start" }}>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: 14 }}>{r.title}</div>
-                        <div
-                          style={{
-                            fontSize: 13,
-                            color: "var(--text-secondary)",
-                            marginTop: 4,
-                            whiteSpace: "pre-wrap",
-                          }}
-                        >
-                          {r.body}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        style={{ padding: "4px 10px", fontSize: 12, flexShrink: 0 }}
-                        onClick={() => handleDeleteSavedReply(r.id)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  ))
+      {/* Main Column */}
+      <div className="fm-main">
+        {/* Floating White Top Breadcrumb Bar */}
+        <header className="fm-topbar">
+          <button
+            type="button"
+            className="ib mobile-only"
+            aria-label="Open menu"
+            onClick={() => setMobileMenuOpen(true)}
+          >
+            ☰
+          </button>
+          <span>{workspace?.name || "Helpdesk"}</span>
+          <span>/</span>
+          <b>{breadcrumbCurrent}</b>
+
+          <div className="fm-topbar-right">
+            <button
+              type="button"
+              className="ib"
+              title="Refresh"
+              aria-label="Refresh"
+              onClick={() => {
+                loadTickets();
+                loadAgents();
+                loadSavedReplies();
+              }}
+            >
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M13 8a5 5 0 1 1-1.5-3.6L13 6" />
+                <path d="M13 2.5V6h-3.5" />
+              </svg>
+            </button>
+            <span className="avatar-circle cobalt" title={`${user?.name} (${user?.role})`}>
+              {getInitials(user?.name)}
+            </span>
+          </div>
+        </header>
+
+        {/* Workspace Dot-Grid Canvas */}
+        <main className="fm-work dot-canvas">
+          {error && (
+            <div className="alert-error" style={{ marginBottom: 14 }}>
+              {error}
+            </div>
+          )}
+
+          {/* View: Ticket Conversation */}
+          {page === "thread" && selectedTicket && (
+            <div className="fm-thread">
+              <div className="fm-convo-bar">
+                <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                  <button
+                    type="button"
+                    className="pillb"
+                    onClick={() => {
+                      setPage("tickets");
+                      setSelectedTicket(null);
+                      setMessages([]);
+                    }}
+                  >
+                    ← Tickets
+                  </button>
+                  <em className="draft-tag">#{selectedTicket.number}</em>
+                  <span className={`badge badge-${selectedTicket.status}`}>
+                    {selectedTicket.status}
+                  </span>
+                  {selectedTicket.is_overdue && (
+                    <span className="badge badge-overdue">Overdue</span>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <select
+                    className="select-pill"
+                    value={selectedTicket.assignee_id || ""}
+                    onChange={(e) => handleAssign(selectedTicket.id, e.target.value)}
+                    aria-label="Assign agent"
+                  >
+                    <option value="">Unassigned</option>
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.role})
+                      </option>
+                    ))}
+                  </select>
+
+                  <span className="fm-sep" />
+
+                  {(ALLOWED_NEXT_STATUSES[selectedTicket.status] || []).map((st, idx, arr) => (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`pillb ${idx === arr.length - 1 ? "k" : ""}`}
+                      style={{ textTransform: "capitalize" }}
+                      onClick={() => handleStatusChange(selectedTicket.id, st)}
+                    >
+                      Mark {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="fm-card fm-card-pad" style={{ paddingBottom: 16 }}>
+                <h2 className="fm-convo-title">{selectedTicket.subject}</h2>
+                <div className="fm-convo-meta">
+                  {selectedTicket.customer_name} · {selectedTicket.category} ·{" "}
+                  {selectedTicket.priority} priority · opened{" "}
+                  {formatDhakaDateTime(selectedTicket.created_at)}
+                </div>
+                {selectedTicket.rating && (
+                  <div className="fm-rating-chip">
+                    <span>
+                      {"★".repeat(selectedTicket.rating.stars)}
+                      {"☆".repeat(5 - selectedTicket.rating.stars)} ({selectedTicket.rating.stars}/5)
+                    </span>
+                    {selectedTicket.rating.comment && (
+                      <span>— &ldquo;{selectedTicket.rating.comment}&rdquo;</span>
+                    )}
+                  </div>
                 )}
               </div>
-            </div>
 
-            <div className="panel">
-              <div className="panel-body">
-                <h2 className="list-heading" style={{ fontSize: 18 }}>
-                  New saved reply
-                </h2>
-                <form onSubmit={handleCreateSavedReply} className="form-stack">
-                  <div className="field">
-                    <label htmlFor="sr-title">Title</label>
-                    <input
-                      id="sr-title"
-                      className="input"
-                      placeholder="Router restart steps"
-                      value={srTitle}
-                      onChange={(e) => setSrTitle(e.target.value)}
-                      required
-                    />
+              {/* Opening customer message */}
+              <div className="fm-node left">
+                <div className="fm-node-head">
+                  {selectedTicket.customer_name}
+                  <span>{formatDhakaDateTime(selectedTicket.created_at)}</span>
+                </div>
+                <div className="fm-node-body">{selectedTicket.description}</div>
+              </div>
+
+              {loadingMsgs ? (
+                <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
+                  Loading conversation…
+                </div>
+              ) : (
+                messages.map((m) => {
+                  if (m.is_internal) {
+                    return (
+                      <div key={m.id} className="fm-node note">
+                        <div className="fm-node-head">
+                          Internal note · team only · {m.author_name}
+                          <span>{formatDhakaDateTime(m.created_at)}</span>
+                        </div>
+                        <div className="fm-node-body">{m.body}</div>
+                      </div>
+                    );
+                  }
+
+                  const isAgent = m.author_role === "owner" || m.author_role === "agent";
+                  return (
+                    <div key={m.id} className={`fm-node ${isAgent ? "right" : "left"}`}>
+                      <div className="fm-node-head">
+                        {m.author_name}
+                        <span>{formatDhakaDateTime(m.created_at)}</span>
+                      </div>
+                      <div className="fm-node-body">{m.body}</div>
+                    </div>
+                  );
+                })
+              )}
+
+              {/* Composer (DESK-04 & DESK-09) */}
+              <form
+                onSubmit={handleSend}
+                className={`fm-composer ${composerMode === "note" ? "note-mode" : ""}`}
+              >
+                <div className="fm-composer-top">
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`pillb ${composerMode === "reply" ? "blue" : ""}`}
+                      onClick={() => setComposerMode("reply")}
+                    >
+                      Reply
+                    </button>
+                    <button
+                      type="button"
+                      className={`pillb ${composerMode === "note" ? "amber" : ""}`}
+                      onClick={() => setComposerMode("note")}
+                    >
+                      Internal note
+                    </button>
                   </div>
-                  <div className="field">
-                    <label htmlFor="sr-body">Reply template</label>
-                    <textarea
-                      id="sr-body"
-                      rows={4}
-                      className="textarea"
-                      placeholder="Please turn off your router for 30 seconds and turn it back on..."
-                      value={srBody}
-                      onChange={(e) => setSrBody(e.target.value)}
-                      required
-                    />
-                  </div>
-                  {srErr && <div className="alert-error">{srErr}</div>}
-                  {srMsg && <div className="alert-success">{srMsg}</div>}
-                  <button type="submit" className="btn btn-blue btn-full" disabled={savingReply}>
-                    {savingReply ? "Saving..." : "Save template"}
+
+                  {composerMode === "reply" &&
+                    selectedTicket.status !== "closed" &&
+                    savedReplies.length > 0 && (
+                      <select
+                        className="select-pill"
+                        value=""
+                        onChange={(e) => handleInsertSavedReply(e.target.value)}
+                        aria-label="Insert saved reply"
+                      >
+                        <option value="">Insert saved reply…</option>
+                        {savedReplies.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.title}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                </div>
+
+                <textarea
+                  rows={3}
+                  className="textarea"
+                  placeholder={
+                    selectedTicket.status === "closed" && composerMode === "reply"
+                      ? "This ticket is Closed and cannot receive public replies."
+                      : composerMode === "note"
+                        ? "Write a private note only your team can see…"
+                        : "Write a reply…"
+                  }
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  disabled={
+                    sending ||
+                    (selectedTicket.status === "closed" && composerMode === "reply")
+                  }
+                />
+
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                    {composerMode === "note"
+                      ? "Server blocks internal notes from customer APIs"
+                      : "Visible to customer · Asia/Dhaka timestamps"}
+                  </span>
+                  <button
+                    type="submit"
+                    className={`pillb ${composerMode === "note" ? "amber" : "k"}`}
+                    style={{ height: 32, padding: "0 16px" }}
+                    disabled={
+                      sending ||
+                      !draft.trim() ||
+                      (selectedTicket.status === "closed" && composerMode === "reply")
+                    }
+                  >
+                    {sending
+                      ? "Sending…"
+                      : composerMode === "note"
+                        ? "Save note"
+                        : "Send reply"}
                   </button>
-                </form>
-              </div>
+                </div>
+              </form>
             </div>
-          </div>
-        ) : page === "agents" ? (
-          <div className="agents-layout">
-            <div className="panel">
-              <div className="panel-body">
-                <h2 className="list-heading" style={{ fontSize: 18 }}>
-                  Team ({agents.length})
-                </h2>
-                {agents.map((a) => (
-                  <div key={a.id} className="agent-item">
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>{a.name}</div>
-                      <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{a.email}</div>
-                    </div>
-                    <span className={`badge ${a.role === "owner" ? "badge-open" : "badge-closed"}`}>
-                      {a.role}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+          )}
 
-            <div className="panel">
-              <div className="panel-body">
-                <h2 className="list-heading" style={{ fontSize: 18 }}>
-                  Add agent
-                </h2>
-                {user?.role === "owner" ? (
-                  <form onSubmit={handleCreateAgent} className="form-stack">
+          {/* View: Saved Replies (DESK-09) */}
+          {page === "saved" && (
+            <>
+              <div className="fm-page-head">
+                <div>
+                  <h1 className="fm-page-title">Saved replies</h1>
+                  <p className="fm-page-sub">
+                    Reusable answers agents can insert and customize before sending.
+                  </p>
+                </div>
+              </div>
+
+              <div className="fm-two-col">
+                <div className="fm-card fm-card-pad">
+                  {savedReplies.length === 0 ? (
+                    <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
+                      No saved replies yet. Create one on the right to speed up repetitive answers.
+                    </p>
+                  ) : (
+                    savedReplies.map((r) => (
+                      <div key={r.id} className="fm-row-item">
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: 13.5 }}>{r.title}</div>
+                          <div
+                            style={{
+                              fontSize: 13,
+                              color: "var(--text-secondary)",
+                              marginTop: 4,
+                              whiteSpace: "pre-wrap",
+                            }}
+                          >
+                            {r.body}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="pillb"
+                          onClick={() => handleDeleteSavedReply(r.id)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="fm-card fm-card-pad">
+                  <h2 style={{ fontSize: 22, marginBottom: 14 }}>New template</h2>
+                  <form onSubmit={handleCreateSavedReply} className="form-stack">
                     <div className="field">
-                      <label htmlFor="ag-name">Name</label>
+                      <label htmlFor="sr-title">Title</label>
                       <input
-                        id="ag-name"
+                        id="sr-title"
                         className="input"
-                        value={agentName}
-                        onChange={(e) => setAgentName(e.target.value)}
+                        placeholder="Router restart steps"
+                        value={srTitle}
+                        onChange={(e) => setSrTitle(e.target.value)}
                         required
                       />
                     </div>
                     <div className="field">
-                      <label htmlFor="ag-email">Email</label>
-                      <input
-                        id="ag-email"
-                        type="email"
-                        className="input"
-                        value={agentEmail}
-                        onChange={(e) => setAgentEmail(e.target.value)}
+                      <label htmlFor="sr-body">Reply body</label>
+                      <textarea
+                        id="sr-body"
+                        rows={4}
+                        className="textarea"
+                        placeholder="Please turn off your router for 30 seconds…"
+                        value={srBody}
+                        onChange={(e) => setSrBody(e.target.value)}
                         required
                       />
                     </div>
-                    <div className="field">
-                      <label htmlFor="ag-pass">Password</label>
-                      <input
-                        id="ag-pass"
-                        type="password"
-                        className="input"
-                        minLength={6}
-                        value={agentPassword}
-                        onChange={(e) => setAgentPassword(e.target.value)}
-                        required
-                      />
-                    </div>
-                    {agentErr && <div className="alert-error">{agentErr}</div>}
-                    {agentMsg && <div className="alert-success">{agentMsg}</div>}
-                    <button type="submit" className="btn btn-blue btn-full" disabled={creatingAgent}>
-                      {creatingAgent ? "Adding..." : "Add agent"}
+                    {srErr && <div className="alert-error">{srErr}</div>}
+                    {srMsg && <div className="alert-success">{srMsg}</div>}
+                    <button type="submit" className="btn btn-ink btn-full" disabled={savingReply}>
+                      {savingReply ? "Saving…" : "Save template"}
                     </button>
                   </form>
-                ) : (
-                  <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>
-                    Only the Owner can add agents (server returns <code>403</code> for other roles).
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* Screen: Agent Tickets List (PDF p. 7) */
-          <div className="panel">
-            <div className="panel-body" style={{ paddingBottom: 4 }}>
-              <h1 className="list-heading">Tickets</h1>
-
-              <div className="filter-bar">
-                {[
-                  { key: "mine", label: "My tickets" },
-                  { key: "unassigned", label: "Unassigned" },
-                  { key: "all", label: "All" },
-                ].map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    className={`filter-tab ${view === tab.key ? "active" : ""}`}
-                    onClick={() => setView(tab.key)}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-
-                <select
-                  className="select"
-                  style={{ width: "auto", padding: "7px 10px", fontSize: 13 }}
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  aria-label="Filter by status"
-                >
-                  <option value="">Status: any</option>
-                  <option value="open">Open</option>
-                  <option value="pending">Pending</option>
-                  <option value="resolved">Resolved</option>
-                  <option value="closed">Closed</option>
-                </select>
-              </div>
-
-              {error && (
-                <div className="alert-error" style={{ marginBottom: 12 }}>
-                  {error}
                 </div>
-              )}
-            </div>
+              </div>
+            </>
+          )}
 
-            {loading ? (
-              <div className="panel-body" style={{ color: "var(--text-muted)", fontSize: 14 }}>
-                Loading tickets...
+          {/* View: Agents (BASE-05) */}
+          {page === "agents" && (
+            <>
+              <div className="fm-page-head">
+                <div>
+                  <h1 className="fm-page-title">Team &amp; agents</h1>
+                  <p className="fm-page-sub">
+                    Workspace <b>{workspace?.name}</b> · portal at{" "}
+                    <code>/support/{workspace?.slug}</code>
+                  </p>
+                </div>
               </div>
-            ) : tickets.length === 0 ? (
-              <div className="panel-body" style={{ color: "var(--text-muted)", fontSize: 14 }}>
-                No tickets found for this view.
-              </div>
-            ) : (
-              <div className="ticket-rows">
-                {tickets.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className="ticket-row"
-                    onClick={() => openTicket(t)}
-                  >
-                    <div className="ticket-row-text">
-                      <strong>#{t.number}</strong> {t.subject}{" "}
-                      <span className="ticket-row-meta">
-                        · {t.customer_name} · {assigneeLabel(t)}
+
+              <div className="fm-two-col">
+                <div className="fm-card fm-card-pad">
+                  {agents.map((a) => (
+                    <div key={a.id} className="fm-row-item" style={{ alignItems: "center" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span className={`avatar-circle ${a.role === "owner" ? "cobalt" : "amber"}`}>
+                          {getInitials(a.name)}
+                        </span>
+                        <div>
+                          <div style={{ fontWeight: 500, fontSize: 13.5 }}>{a.name}</div>
+                          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{a.email}</div>
+                        </div>
+                      </div>
+                      <span className={`badge ${a.role === "owner" ? "badge-open" : "badge-closed"}`}>
+                        {a.role}
                       </span>
                     </div>
-                    <div className="ticket-row-badges">
-                      {t.is_overdue && <span className="badge badge-overdue">Overdue</span>}
-                      <span className={`badge badge-${t.status}`}>{t.status}</span>
-                    </div>
-                  </button>
-                ))}
+                  ))}
+                </div>
+
+                <div className="fm-card fm-card-pad">
+                  <h2 style={{ fontSize: 22, marginBottom: 14 }}>Add agent</h2>
+                  {user?.role === "owner" ? (
+                    <form onSubmit={handleCreateAgent} className="form-stack">
+                      <div className="field">
+                        <label htmlFor="ag-name">Name</label>
+                        <input
+                          id="ag-name"
+                          className="input"
+                          value={agentName}
+                          onChange={(e) => setAgentName(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="ag-email">Email</label>
+                        <input
+                          id="ag-email"
+                          type="email"
+                          className="input"
+                          value={agentEmail}
+                          onChange={(e) => setAgentEmail(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="ag-pass">Password</label>
+                        <input
+                          id="ag-pass"
+                          type="password"
+                          className="input"
+                          minLength={6}
+                          value={agentPassword}
+                          onChange={(e) => setAgentPassword(e.target.value)}
+                          required
+                        />
+                      </div>
+                      {agentErr && <div className="alert-error">{agentErr}</div>}
+                      {agentMsg && <div className="alert-success">{agentMsg}</div>}
+                      <button type="submit" className="btn btn-ink btn-full" disabled={creatingAgent}>
+                        {creatingAgent ? "Adding…" : "Add agent"}
+                      </button>
+                    </form>
+                  ) : (
+                    <p style={{ fontSize: 13, color: "var(--text-muted)" }}>
+                      Only the workspace <b>Owner</b> can add agents (server returns <code>403</code> for other roles).
+                    </p>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
-        )}
-      </main>
+            </>
+          )}
+
+          {/* View: Tickets List (DESK-06) */}
+          {page === "tickets" && (
+            <>
+              <div className="fm-page-head">
+                <div>
+                  <h1 className="fm-page-title">Tickets</h1>
+                  <p className="fm-page-sub">
+                    {visibleTickets.length} {visibleTickets.length === 1 ? "ticket" : "tickets"} in{" "}
+                    {breadcrumbCurrent.toLowerCase()}
+                  </p>
+                </div>
+              </div>
+
+              <div className="fm-card">
+                <div className="fm-toolbar">
+                  <div className="fm-toolbar-left">
+                    {[
+                      { key: "mine", label: "My tickets" },
+                      { key: "unassigned", label: "Unassigned" },
+                      { key: "all", label: "All" },
+                    ].map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        className={`pillb ${view === tab.key ? "k" : ""}`}
+                        onClick={() => setView(tab.key)}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <select
+                    className="select-pill"
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    aria-label="Filter by status"
+                  >
+                    <option value="">Status: any</option>
+                    <option value="open">Open</option>
+                    <option value="pending">Pending</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="closed">Closed</option>
+                  </select>
+                </div>
+
+                {loading ? (
+                  <div className="fm-card-pad" style={{ color: "var(--text-muted)", fontSize: 13 }}>
+                    Loading tickets…
+                  </div>
+                ) : visibleTickets.length === 0 ? (
+                  <div className="fm-card-pad" style={{ color: "var(--text-muted)", fontSize: 13 }}>
+                    No tickets match this queue or filter.
+                  </div>
+                ) : (
+                  <div className="fm-ticket-list">
+                    {visibleTickets.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className="fm-ticket-row"
+                        onClick={() => openTicket(t)}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div className="fm-ticket-title-row">
+                            <span className="fm-ticket-num">#{t.number}</span>
+                            <span className="fm-ticket-subject">{t.subject}</span>
+                          </div>
+                          <div className="fm-ticket-meta">
+                            {t.customer_name} · {assigneeLabel(t)} · {t.category} ·{" "}
+                            {formatDhakaDateTime(t.updated_at || t.created_at)}
+                          </div>
+                        </div>
+
+                        <div className="fm-ticket-badges">
+                          {t.is_overdue && <span className="badge badge-overdue">Overdue</span>}
+                          <span className={`badge badge-${t.status}`}>{t.status}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
