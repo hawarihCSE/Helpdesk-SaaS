@@ -11,13 +11,14 @@ const ALLOWED_NEXT_STATUSES = {
 
 export default function AgentDashboard({ token, user, workspace, onLogout, onNavigate }) {
   const [page, setPage] = useState("tickets"); // tickets | thread | agents | saved
-  const [view, setView] = useState("mine"); // mine | unassigned | all
+  const [view, setView] = useState("mine"); // mine | unassigned | all | overdue
   const [statusFilter, setStatusFilter] = useState(""); // "" | open | pending | resolved | closed
   const [search, setSearch] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const searchInputRef = useRef(null);
 
   const [tickets, setTickets] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [agents, setAgents] = useState([]);
   const [savedReplies, setSavedReplies] = useState([]);
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -65,6 +66,15 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
     }
   }
 
+  async function loadSummary() {
+    try {
+      const data = await apiRequest("/tickets/summary", { token });
+      setSummary(data);
+    } catch {
+      // ignore
+    }
+  }
+
   async function loadTickets() {
     setLoading(true);
     setError("");
@@ -95,6 +105,11 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
     apiRequest("/saved-replies", { token })
       .then((data) => {
         if (active) setSavedReplies(data);
+      })
+      .catch(() => {});
+    apiRequest("/tickets/summary", { token })
+      .then((data) => {
+        if (active) setSummary(data);
       })
       .catch(() => {});
     return () => {
@@ -181,7 +196,7 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
           assignee_name: updated.assignee_name,
         });
       }
-      await loadTickets();
+      await Promise.all([loadTickets(), loadSummary()]);
     } catch (err) {
       setError(err.message);
     }
@@ -198,7 +213,7 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
       if (selectedTicket?.id === ticketId) {
         setSelectedTicket({ ...selectedTicket, status: updated.status });
       }
-      await loadTickets();
+      await Promise.all([loadTickets(), loadSummary()]);
     } catch (err) {
       setError(err.message);
     }
@@ -224,7 +239,7 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
       // Refresh ticket so DESK-05 Overdue clears immediately after a public agent reply
       const refreshed = await apiRequest(`/tickets/${selectedTicket.id}`, { token });
       setSelectedTicket(refreshed);
-      await loadTickets();
+      await Promise.all([loadTickets(), loadSummary()]);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -325,7 +340,9 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
             ? "My Tickets"
             : view === "unassigned"
               ? "Unassigned"
-              : "All Tickets";
+              : view === "overdue"
+                ? "Overdue"
+                : "All Tickets";
 
   return (
     <div className="fm-shell">
@@ -381,6 +398,9 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
             </svg>
             My tickets
           </span>
+          {summary && (
+            <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{summary.mine}</span>
+          )}
         </button>
         <button
           type="button"
@@ -396,6 +416,33 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
             </svg>
             Unassigned
           </span>
+          {summary && (
+            <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{summary.unassigned}</span>
+          )}
+        </button>
+        <button
+          type="button"
+          className={`fm-nav-item ${page === "tickets" && view === "overdue" ? "on" : ""}`}
+          onClick={() => selectQueue("overdue")}
+        >
+          <span className="fm-nav-left">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="8" cy="8" r="5.5" />
+              <path d="M8 5v3.2l2 1.2" />
+            </svg>
+            Overdue
+          </span>
+          {summary && (
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: summary.overdue > 0 ? 600 : 400,
+                color: summary.overdue > 0 ? "var(--rose)" : "var(--text-muted)",
+              }}
+            >
+              {summary.overdue}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -411,6 +458,9 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
             </svg>
             All tickets
           </span>
+          {summary && (
+            <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{summary.all}</span>
+          )}
         </button>
 
         <small className="fm-side-label">Workspace</small>
@@ -506,6 +556,7 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
               aria-label="Refresh"
               onClick={() => {
                 loadTickets();
+                loadSummary();
                 loadAgents();
                 loadSavedReplies();
               }}
@@ -920,6 +971,7 @@ export default function AgentDashboard({ token, user, workspace, onLogout, onNav
                     {[
                       { key: "mine", label: "My tickets" },
                       { key: "unassigned", label: "Unassigned" },
+                      { key: "overdue", label: "Overdue" },
                       { key: "all", label: "All" },
                     ].map((tab) => (
                       <button
